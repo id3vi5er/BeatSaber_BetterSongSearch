@@ -1,12 +1,12 @@
 ﻿using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.Components.Settings;
 using BeatSaberMarkupLanguage.Parser;
-using BeatSaberPlaylistsLib;
-using BeatSaberPlaylistsLib.Types;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using TMPro;
 
 namespace BetterSongSearch.UI.SplitViews {
@@ -60,6 +60,18 @@ namespace BetterSongSearch.UI.SplitViews {
 			.Cast<SongDetailsCache.Structs.MapDifficulty>()
 			.ToDictionary(x => x, x => x.ToString());
 
+		// BeatSaberPlaylistsLib is an optional dependency and its 1.47 build is not available as a reference.
+		// Call it through reflection so the mod can still load and work without it installed.
+		static object GetPlaylistManager(Type playlistManagerType) =>
+			playlistManagerType.GetProperty("DefaultManager", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+
+		static object InvokeExact(object target, Type type, string name, Type[] parameterTypes, params object[] args) {
+			var method = type.GetMethod(name, BindingFlags.Public | BindingFlags.Instance, null, parameterTypes, null);
+			if(method == null)
+				throw new MissingMethodException(type.FullName, name);
+			return method.Invoke(target, args);
+		}
+
 		void CreatePlaylist() {
 			var fName = string.Concat(playlistName.Text.Split(Path.GetInvalidFileNameChars())).Trim();
 
@@ -69,27 +81,52 @@ namespace BetterSongSearch.UI.SplitViews {
 			}
 
 			try {
-				var manager = PlaylistManager.DefaultManager.CreateChildManager("BetterSongSearch");
+				var playlistManagerType = Type.GetType("BeatSaberPlaylistsLib.PlaylistManager, BeatSaberPlaylistsLib");
+				var manager = playlistManagerType == null ? null : GetPlaylistManager(playlistManagerType);
 
-				if(!manager.TryGetPlaylist(fName, out var plist))
-					plist = manager.CreatePlaylist(
-						fName,
-						playlistName.Text,
-						"BetterSongSearch",
-						""
-					);
+				if(manager == null) {
+					ShowResult("You dont have 'BeatSaberPlaylistsLib' installed which is required to create Playlists. You can get it in ModAssistant.");
+					return;
+				}
+
+				var childManager = InvokeExact(manager, playlistManagerType, "CreateChildManager", new[] { typeof(string) }, "BetterSongSearch");
+
+				var tryGetPlaylist = playlistManagerType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+					.First(m => m.Name == "TryGetPlaylist" && m.GetParameters().Length == 2 && m.GetParameters()[1].ParameterType.IsByRef);
+				var tryGetArgs = new object[] { fName, null };
+				var found = (bool)tryGetPlaylist.Invoke(childManager, tryGetArgs);
+				var playlist = found ? tryGetArgs[1] : null;
+
+				if(playlist == null) {
+					playlist = InvokeExact(childManager, playlistManagerType, "CreatePlaylist",
+						new[] { typeof(string), typeof(string), typeof(string), typeof(string), typeof(string) },
+						fName, playlistName.Text, "BetterSongSearch", "", "");
+				}
+
+				var playlistType = playlist.GetType();
 
 				if(clearExisting)
-					plist.Clear();
+					InvokeExact(playlist, playlistType, "Clear", Type.EmptyTypes);
 
-				plist.SetCustomData("BetterSongSearchFilter", FilterView.currentFilter.Serialize(Newtonsoft.Json.Formatting.None));
-				plist.SetCustomData("BetterSongSearchSearchTerm", BSSFlowCoordinator.songListView.songSearchInput.text);
-				plist.SetCustomData("BetterSongSearchSort", SongListController.selectedSortMode);
+				InvokeExact(playlist, playlistType, "SetCustomData", new[] { typeof(string), typeof(object) }, "BetterSongSearchFilter", FilterView.currentFilter.Serialize(Newtonsoft.Json.Formatting.None));
+				InvokeExact(playlist, playlistType, "SetCustomData", new[] { typeof(string), typeof(object) }, "BetterSongSearchSearchTerm", BSSFlowCoordinator.songListView.songSearchInput.text);
+				InvokeExact(playlist, playlistType, "SetCustomData", new[] { typeof(string), typeof(object) }, "BetterSongSearchSort", SongListController.selectedSortMode);
+
+				var allowDuplicates = playlistType.GetProperty("AllowDuplicates", BindingFlags.Public | BindingFlags.Instance);
+				allowDuplicates?.SetValue(playlist, true);
+
 				// PlaylistLib duplicate check is O(n^2) - Not gud enough for batch-adding with thousands of entries, so we roll out own
-				plist.AllowDuplicates = true;
-
 				// PlaylistLib contains uppercase hashes, but in that case I dont have control over it and dont know if it might change
-				var songsAlreadyInPlaylist = plist.Select(x => x.Hash.ToUpperInvariant()).ToHashSet();
+				var songsAlreadyInPlaylist = new HashSet<string>();
+				foreach(var item in (IEnumerable)playlist) {
+					var hash = item?.GetType().GetProperty("Hash", BindingFlags.Public | BindingFlags.Instance)?.GetValue(item) as string;
+					if(hash != null)
+						songsAlreadyInPlaylist.Add(hash.ToUpperInvariant());
+				}
+
+				var addMethod = playlistType.GetMethod("Add", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(string), typeof(string), typeof(string), typeof(string) }, null);
+				if(addMethod == null)
+					throw new MissingMethodException(playlistType.FullName, "Add");
 
 				int addedSongs = 0;
 
@@ -99,39 +136,48 @@ namespace BetterSongSearch.UI.SplitViews {
 
 					var s = SongListController.searchedSongsList[i];
 
-					PlaylistSong pls = null;
 					// SongDetails returns uppercase hashes
 					var uH = s.hash;
 
-					if(!songsAlreadyInPlaylist.Contains(uH))
-						pls = (PlaylistSong)plist.Add(uH, s.detailsSong.songName, s.detailsSong.key, s.detailsSong.levelAuthorName);
+					if(songsAlreadyInPlaylist.Contains(uH))
+						continue;
+
+					var pls = addMethod.Invoke(playlist, new object[] { uH, s.detailsSong.songName, s.detailsSong.key, s.detailsSong.levelAuthorName });
 
 					if(pls == null)
 						continue;
 
 					songsAlreadyInPlaylist.Add(uH);
-
 					addedSongs++;
 
 					if(!hightlightDiffs)
+						continue;
+
+					var addDifficulty = pls.GetType().GetMethod("AddDifficulty", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(string), typeof(string) }, null);
+					if(addDifficulty == null)
 						continue;
 
 					foreach(var x in s.diffs) {
 						if(!x.passesFilter)
 							continue;
 
-						pls.AddDifficulty(
+						addDifficulty.Invoke(pls, new object[] {
 							songDetailsCharNames[x.detailsDiff.characteristic],
 							songDetailsDiffNames[x.detailsDiff.difficulty]
-						);
+						});
 					}
 				}
 
-				plist.AllowDuplicates = false;
-				manager.StorePlaylist(plist);
-				manager.RequestRefresh("BetterSongSearch");
+				allowDuplicates?.SetValue(playlist, false);
 
-				ShowResult($"Added <b><color=#CCC>{addedSongs}</color></b> Songs to Playlist <b><color=#CCC>{playlistName.Text}</color></b> (Contains {plist.Count} now)");
+				var storePlaylist = playlistManagerType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+					.First(m => m.Name == "StorePlaylist" && m.GetParameters().Length == 2 && m.GetParameters()[1].ParameterType == typeof(bool));
+				storePlaylist.Invoke(childManager, new object[] { playlist, true });
+				InvokeExact(childManager, playlistManagerType, "RequestRefresh", new[] { typeof(string) }, "BetterSongSearch");
+
+				var playlistCount = (int?)playlistType.GetProperty("Count", BindingFlags.Public | BindingFlags.Instance)?.GetValue(playlist) ?? addedSongs;
+
+				ShowResult($"Added <b><color=#CCC>{addedSongs}</color></b> Songs to Playlist <b><color=#CCC>{playlistName.Text}</color></b> (Contains {playlistCount} now)");
 			} catch(Exception ex) {
 				ShowResult($"Playlist failed to Create: More details in log, {ex.GetType().Name}");
 				Plugin.Log.Warn("Failed to create Playlist:");

@@ -207,7 +207,7 @@ namespace BetterSongSearch.UI {
 			BSSFlowCoordinator.Close(true);
 			ReturnToBSS.returnTobss = PluginConfig.Instance.returnToBssFromSolo;
 
-			BeatmapKey key = new BeatmapKey(level.levelID, null, BeatmapDifficulty.Easy);
+			BeatmapKey key = BeatmapKey.Empty;
 			var keys = level.GetBeatmapKeys();
 
 			// If this fails for some reason, eh whatever. This is just for preselecting a / the matching diff
@@ -219,13 +219,13 @@ namespace BetterSongSearch.UI {
 
 					key = keys.FirstOrDefault(x =>
 						x.difficulty == (BeatmapDifficulty)ddiff.difficulty &&
-						x.beatmapCharacteristic.serializedName == targetChar
+						x.characteristic.SerializedName() == targetChar
 					);
 				} catch { }
 			}
 
-			if(key.beatmapCharacteristic == null)
-				key = level.GetBeatmapKeys().First();
+			if(!key.IsValid())
+					key = level.GetBeatmapKeys().First();
 
 			var x = new LevelSelectionFlowCoordinator.State(
 				LevelCategory.All, 
