@@ -83,23 +83,6 @@ namespace BetterSongSearch.UI {
 
 			playerDataModel ??= XD.FunnyMono(playerDataModel) ?? UnityEngine.Object.FindObjectOfType<PlayerDataModel>();
 
-			static async Task DataUpdated() {
-				_ = IPA.Utilities.Async.UnityMainThreadTaskScheduler.Factory.StartNew(() => {
-					filterView.datasetInfoLabel?.SetText($"{songDetails.songs.Length} songs in dataset | Newest: {songDetails.songs.Last().uploadTime.ToLocalTime():d\\. MMM yy - HH:mm}");
-				});
-
-				await Task.Run(() => {
-					songsList = new SongSearchSong[songDetails.songs.Length];
-					filteredSongsListPreallocatedArray = new SongSearchSong[songsList.Length];
-					searchedSongsListPreallocatedArray = new SongSearchSong[songsList.Length];
-
-					for(var i = 0; i < songsList.Length; i++)
-						songsList[i] = new SongSearchSong(songDetails.songs[i]);
-				});
-
-				FilterSongs();
-			};
-
 			if(firstActivation) {
 				SetTitle("Better Song Search");
 
@@ -112,7 +95,7 @@ namespace BetterSongSearch.UI {
 				ProvideInitialViewControllers(songListView, filterView, downloadHistoryView);
 
 				SongCore.Loader.SongsLoadedEvent += SongcoreSongsLoaded;
-				SongDetailsContainer.dataAvailableOrUpdated += () => _ = DataUpdated();
+				SongDetailsContainer.dataAvailableOrUpdated += OnSongDetailsUpdated;
 
 				BeatSaverRegionManager.RegionLookup();
 			}
@@ -123,6 +106,31 @@ namespace BetterSongSearch.UI {
 
 			if(!firstActivation)
 				downloadHistoryView.RefreshTable();
+		}
+
+		static async Task DataUpdated() {
+			_ = IPA.Utilities.Async.UnityMainThreadTaskScheduler.Factory.StartNew(() => {
+				filterView.datasetInfoLabel?.SetText($"{songDetails.songs.Length} songs in dataset | Newest: {songDetails.songs.Last().uploadTime.ToLocalTime():d\\. MMM yy - HH:mm}");
+			});
+
+			await Task.Run(() => {
+				songsList = new SongSearchSong[songDetails.songs.Length];
+				filteredSongsListPreallocatedArray = new SongSearchSong[songsList.Length];
+				searchedSongsListPreallocatedArray = new SongSearchSong[songsList.Length];
+
+				for(var i = 0; i < songsList.Length; i++)
+					songsList[i] = new SongSearchSong(songDetails.songs[i]);
+			});
+
+			FilterSongs();
+		}
+
+		static void OnSongDetailsUpdated() => _ = DataUpdated();
+
+		// The menu (And with it this) is recreated when the game does an internal restart, e.g. after changing settings
+		void OnDestroy() {
+			SongCore.Loader.SongsLoadedEvent -= SongcoreSongsLoaded;
+			SongDetailsContainer.dataAvailableOrUpdated -= OnSongDetailsUpdated;
 		}
 
 		void SongcoreSongsLoaded(object a, object b) {
