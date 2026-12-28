@@ -5,7 +5,7 @@
 > - Game API changes and optional BeatSaberPlaylistsLib support: [StevenTheDemon's fork](https://github.com/StevenTheDemon/BeatSaber_BetterSongSearch)
 > - Unsubscribing events when the menu is recreated: based on [rus364's fork](https://github.com/rus364/BeatSaber_BetterSongSearch)
 >
-> It compiles against Beat Saber 1.47.0 with BSIPA 4.3.8, BSML 1.14.4, SongCore 3.17.0, SongDetailsCache 1.4.0 and protobuf-net 3.4.40. **It has not been tested in game yet.**
+> It compiles against Beat Saber 1.47.0 with BSIPA 4.3.8, BSML 1.14.4, SongCore 3.17.0, SongDetailsCache 1.4.0 and protobuf-net 3.4.40. In game it loads and opens its song database without errors, downloading and starting songs in VR still needs more testing.
 
 Searching, downloading and playing songs, now with 100% less annoying!
 
