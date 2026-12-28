@@ -90,13 +90,15 @@ namespace BetterSongSearch.UI.SplitViews {
 
 		[UIAction("#post-parse")]
 		void Parsed() {
+			// Parsed again after an internal restart, dont subscribe twice
+			SongDetailsCache.SongDetailsContainer.dataAvailableOrUpdated -= Reload;
 			SongDetailsCache.SongDetailsContainer.dataAvailableOrUpdated += Reload;
 		}
 
 
 		[UIComponent("genreList")] readonly CustomCellListTableData genreList = null;
 		internal void Reload() {
-			genreList.Data = BSSFlowCoordinator.songDetails.tags
+			genreList.Data = BSSFlowCoordinator.songDetails.GetTags()
 				.Where(x => !FilterOptions.mapStyles.Contains(x.Key))
 				.OrderBy(x => x.Key)
 				.Select(x => new FilterPresetRow(x)).ToList<object>();
